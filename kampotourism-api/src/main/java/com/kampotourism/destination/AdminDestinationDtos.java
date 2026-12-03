@@ -27,9 +27,11 @@ import java.util.Map;
  */
 public final class AdminDestinationDtos {
 
-    /** A web address: http(s) only, no spaces, at most 1000 characters. */
-    static final String URL = "^https?://[^\\s]{1,993}$";
+    /** A web address: http(s) only, no spaces. The length is limited separately by {@link #MAX_URL}. */
+    static final String URL = "^https?://[^\\s]+$";
     static final String URL_MESSAGE = "must be an http(s) URL";
+    /** Longest web address, matching the varchar(1000) website_url and map_url columns. */
+    static final int MAX_URL = 1000;
     /** Social platforms the site knows how to label. */
     static final String PLATFORMS = "^(facebook|instagram|tiktok|telegram|youtube|x|whatsapp|tripadvisor|other)$";
     /** At most this many hand-picked related destinations (the page shows them as cards). */
@@ -71,7 +73,7 @@ public final class AdminDestinationDtos {
             @NotBlank @Pattern(regexp = PLATFORMS,
                     message = "must be one of: facebook, instagram, tiktok, telegram, youtube, x, whatsapp, tripadvisor, other")
             String platform,
-            @NotBlank @Pattern(regexp = URL, message = URL_MESSAGE) String url) {
+            @NotBlank @Size(max = MAX_URL) @Pattern(regexp = URL, message = URL_MESSAGE) String url) {
     }
 
     /** How visitors reach the place. Language-neutral. Blank values are stored as empty. */
@@ -81,9 +83,9 @@ public final class AdminDestinationDtos {
             @Size(max = 80) @Pattern(regexp = "^[0-9+() ./-]{6,80}$",
                     message = "may contain only digits, spaces and + ( ) - . /") String phone,
             @Email @Size(max = 254) String email,
-            @Pattern(regexp = URL, message = URL_MESSAGE) String website,
+            @Size(max = MAX_URL) @Pattern(regexp = URL, message = URL_MESSAGE) String website,
             @Schema(description = "Link to the place on a map (e.g. Google Maps)")
-            @Pattern(regexp = URL, message = URL_MESSAGE) String mapUrl,
+            @Size(max = MAX_URL) @Pattern(regexp = URL, message = URL_MESSAGE) String mapUrl,
             @Size(max = 10) List<@NotNull @Valid SocialLinkBody> socialLinks) {
     }
 

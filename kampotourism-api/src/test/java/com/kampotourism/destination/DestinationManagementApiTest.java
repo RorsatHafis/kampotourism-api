@@ -10,8 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.kampotourism.auth.AdminUser;
+import com.kampotourism.auth.AdminUserRepository;
+import com.kampotourism.auth.Role;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +24,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -30,6 +35,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * Destination management end to end: tag, practical facts, contact details and hand-picked related
  * destinations travel admin request -> database -> admin read -> public read. Requires Docker.
+ * <p>
+ * All tests share one database. To stay independent of each other and of their order, tests never put
+ * contact details or hand-picked related destinations on the seeded destinations they don't restore, and
+ * destinations they create use a sort order of 50 or more (after every seeded one), so the automatic
+ * "first published destinations" choice stays bokor, riverside, salt-fields...
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,6 +56,12 @@ class DestinationManagementApiTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    AdminUserRepository users;
+
+    @Autowired
+    PasswordEncoder passwords;
 
     // ------------------------------------------------------------------ migration
 
@@ -292,7 +308,8 @@ class DestinationManagementApiTest {
         mvc.perform(put("/api/v1/admin/destinations/" + riverside + "/related").headers(auth(token))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
-        assertThat(jdbc.queryForObject("select count(*) from destination_related", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from destination_related where destination_id = ?",
+                Integer.class, riverside)).isZero();
 
         // a valid list is stored in order and read back by the admin API
         related(token, riverside, List.of(mangroves, pepper, sunrise)).andExpect(status().isOk())
@@ -348,6 +365,120 @@ class DestinationManagementApiTest {
                 .andExpect(jsonPath("$.related.length()").value(2))
                 .andExpect(jsonPath("$.related[0].slug").value("bokor"))
                 .andExpect(jsonPath("$.related[1].slug").value("salt-fields"));
+    }
+
+    @Test
+    void whenEveryHandPickedDestinationIsUnpublishedThePublicPageFallsBackToTheAutomaticChoice() throws Exception {
+        String token = login();
+        long owner = createDestination(token, "fallback-owner", 90);
+        long draft = createDestination(token, "fallback-draft", 91);
+        mvc.perform(post("/api/v1/admin/destinations/" + owner + "/publish").headers(auth(token)))
+                .andExpect(status().isOk());
+
+        // the only pick is a draft: visitors see the automatic choice, never the draft
+        related(token, owner, List.of(draft)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.related[0].published").value(false));
+        mvc.perform(get("/api/v1/destinations/fallback-owner"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.related.length()").value(2))
+                .andExpect(jsonPath("$.related[0].slug").value("bokor"))
+                .andExpect(jsonPath("$.related[1].slug").value("riverside"));
+
+        // once the pick is published it replaces the automatic choice
+        mvc.perform(post("/api/v1/admin/destinations/" + draft + "/publish").headers(auth(token)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/destinations/fallback-owner"))
+                .andExpect(jsonPath("$.related.length()").value(1))
+                .andExpect(jsonPath("$.related[0].slug").value("fallback-draft"));
+    }
+
+    @Test
+    void aRejectedRelatedListLeavesTheStoredListUnchanged() throws Exception {
+        String token = login();
+        long owner = createDestination(token, "keeps-its-list", 92);
+        long bokor = idOf(token, "bokor");
+        long riverside = idOf(token, "riverside");
+        related(token, owner, List.of(riverside, bokor)).andExpect(status().isOk());
+
+        related(token, owner, List.of(bokor, 999_999L)).andExpect(status().isBadRequest());
+        related(token, owner, List.of(bokor, bokor)).andExpect(status().isBadRequest());
+        related(token, owner, List.of(owner)).andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/v1/admin/destinations/" + owner).headers(auth(token)))
+                .andExpect(jsonPath("$.related.length()").value(2))
+                .andExpect(jsonPath("$.related[0].id").value(riverside))
+                .andExpect(jsonPath("$.related[1].id").value(bokor));
+    }
+
+    @Test
+    void deletingADestinationAlsoRemovesItsOwnHandPickedLinks() throws Exception {
+        String token = login();
+        long owner = createDestination(token, "owner-to-delete", 93);
+        long bokor = idOf(token, "bokor");
+        related(token, owner, List.of(bokor, idOf(token, "riverside"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from destination_related where destination_id = ?",
+                Integer.class, owner)).isEqualTo(2);
+
+        mvc.perform(delete("/api/v1/admin/destinations/" + owner).headers(auth(token)))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("select count(*) from destination_related where destination_id = ?",
+                Integer.class, owner)).isZero();
+        mvc.perform(get("/api/v1/admin/destinations/" + bokor).headers(auth(token)))
+                .andExpect(status().isOk()); // the destinations it pointed to are untouched
+    }
+
+    @Test
+    void anEditorCanManageDestinationsAndRelatedButNotAdminOnlySettings() throws Exception {
+        String email = "editor-" + UUID.randomUUID() + "@test.local";
+        String password = "editor-" + UUID.randomUUID();
+        users.save(new AdminUser(email, passwords.encode(password), "Test editor", Role.EDITOR));
+        String editor = login(email, password);
+
+        long owner = createDestination(editor, "editor-made", 94);
+        related(editor, owner, List.of(idOf(editor, "bokor"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.related[0].slug").value("bokor"));
+        mvc.perform(get("/api/v1/admin/destinations/" + owner).headers(auth(editor)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/settings/homepage").headers(auth(editor)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void webAddressesUpToTheColumnLengthAreAcceptedAndLongerOnesRejectedPerField() throws Exception {
+        String token = login();
+        long category = categoryId(token, "nature");
+        String longest = urlOfLength(1000);
+        String tooLong = urlOfLength(1001);
+
+        String created = mvc.perform(post("/api/v1/admin/destinations").headers(auth(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"slug":"long-links","categoryId":%d,"sortOrder":95,
+                                 "contact":{"website":"%s","mapUrl":"%s",
+                                   "socialLinks":[{"platform":"other","url":"%s"}]},
+                                 "translation":%s}
+                                """.formatted(category, longest, longest, longest, translation("Long", "t", "1 km"))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(created, "$.contact.website")).hasSize(1000);
+        assertThat((String) JsonPath.read(created, "$.contact.mapUrl")).hasSize(1000);
+
+        // one character more is a validation error on the field (400), not a database error (409)
+        mvc.perform(post("/api/v1/admin/destinations").headers(auth(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"slug":"too-long-links","categoryId":%d,"sortOrder":96,
+                                 "contact":{"website":"%s","mapUrl":"%s",
+                                   "socialLinks":[{"platform":"other","url":"%s"}]},
+                                 "translation":%s}
+                                """.formatted(category, tooLong, tooLong, tooLong, translation("Long", "t", "1 km"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['contact.website']").exists())
+                .andExpect(jsonPath("$.errors['contact.mapUrl']").exists())
+                .andExpect(jsonPath("$.errors['contact.socialLinks[0].url']").exists());
+        assertThat(jdbc.queryForObject("select count(*) from destination where slug = 'too-long-links'",
+                Integer.class)).isZero();
     }
 
     // ------------------------------------------------------------------ OpenAPI
@@ -416,11 +547,32 @@ class DestinationManagementApiTest {
     }
 
     private String login() throws Exception {
+        return login("admin@test.local", "correct-horse-battery-staple");
+    }
+
+    private String login(String email, String password) throws Exception {
         String body = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"admin@test.local\",\"password\":\"correct-horse-battery-staple\"}"))
+                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.accessToken");
+    }
+
+    /** A new draft destination (English text only) placed after every seeded one; returns its id. */
+    private long createDestination(String token, String slug, int sortOrder) throws Exception {
+        String body = mvc.perform(post("/api/v1/admin/destinations").headers(auth(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slug\":\"%s\",\"categoryId\":%d,\"sortOrder\":%d,\"translation\":%s}"
+                                .formatted(slug, categoryId(token, "nature"), sortOrder,
+                                        translation(slug, "t", "1 km"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    /** An https address of exactly {@code length} characters. */
+    private static String urlOfLength(int length) {
+        String start = "https://example.com/";
+        return start + "a".repeat(length - start.length());
     }
 
     private static HttpHeaders auth(String token) {
