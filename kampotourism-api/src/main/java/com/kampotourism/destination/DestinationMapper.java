@@ -1,11 +1,13 @@
 package com.kampotourism.destination;
 
 import com.kampotourism.category.CategoryDtos.CategoryDto;
+import com.kampotourism.destination.DestinationDtos.ContactDto;
 import com.kampotourism.destination.DestinationDtos.DestinationCard;
 import com.kampotourism.destination.DestinationDtos.DestinationDetail;
 import com.kampotourism.destination.DestinationDtos.EntranceFeeDto;
 import com.kampotourism.destination.DestinationDtos.FactsDto;
 import com.kampotourism.destination.DestinationDtos.LocationDto;
+import com.kampotourism.destination.DestinationDtos.SocialLinkDto;
 import com.kampotourism.media.MediaDtos.ImageDto;
 import com.kampotourism.media.MediaDtos.OwnerImages;
 import java.util.List;
@@ -26,7 +28,20 @@ final class DestinationMapper {
         List<ImageDto> gallery = images == null ? List.of() : images.gallery();
         return new DestinationDetail(d.getSlug(), t.getName(), category, t.getTag(), t.getSummary(),
                 t.getLead(), t.getDescription(), cover(d, t, images), gallery, location(d), facts(d, t),
-                t.getHighlights(), t.getTips(), related, t.getLang());
+                t.getHighlights(), t.getTips(), related, contact(d), t.getLang());
+    }
+
+    /** Null (left out of the JSON) when nothing is filled in; empty social links are left out too. */
+    private static ContactDto contact(Destination d) {
+        List<SocialLinkDto> links = d.getSocialLinks().stream()
+                .map(l -> new SocialLinkDto(l.platform(), l.url()))
+                .toList();
+        if (d.getAddress() == null && d.getContactPhone() == null && d.getContactEmail() == null
+                && d.getWebsiteUrl() == null && d.getMapUrl() == null && links.isEmpty()) {
+            return null;
+        }
+        return new ContactDto(d.getAddress(), d.getContactPhone(), d.getContactEmail(), d.getWebsiteUrl(),
+                d.getMapUrl(), links.isEmpty() ? null : links);
     }
 
     /** The attached cover wins; the demo seed's external URL is only a fallback. */

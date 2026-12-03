@@ -17,6 +17,14 @@ public final class DestinationDtos {
     public record EntranceFeeDto(BigDecimal amount, String currency, String note) {
     }
 
+    public record SocialLinkDto(String platform, String url) {
+    }
+
+    /** How to reach the place. Left out when the destination has no contact details. */
+    public record ContactDto(String address, String phone, String email, String website, String mapUrl,
+                             List<SocialLinkDto> socialLinks) {
+    }
+
     public record FactsDto(String distance, String duration, String bestFor, String bring,
                            String openingHours, String bestSeason, EntranceFeeDto entranceFee) {
     }
@@ -30,6 +38,6 @@ public final class DestinationDtos {
                                     String summary, String lead, List<String> description,
                                     ImageDto cover, List<ImageDto> gallery, LocationDto location,
                                     FactsDto facts, List<Highlight> highlights, List<String> tips,
-                                    List<DestinationCard> related, String language) {
+                                    List<DestinationCard> related, ContactDto contact, String language) {
     }
 }

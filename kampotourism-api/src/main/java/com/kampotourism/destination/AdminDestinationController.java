@@ -5,8 +5,10 @@ import com.kampotourism.destination.AdminDestinationDtos.AdminDestinationDetail;
 import com.kampotourism.destination.AdminDestinationDtos.AdminDestinationSummary;
 import com.kampotourism.destination.AdminDestinationDtos.CreateDestinationRequest;
 import com.kampotourism.destination.AdminDestinationDtos.ImagesRequest;
+import com.kampotourism.destination.AdminDestinationDtos.RelatedRequest;
 import com.kampotourism.destination.AdminDestinationDtos.TranslationBody;
 import com.kampotourism.destination.AdminDestinationDtos.UpdateDestinationRequest;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -89,5 +91,14 @@ public class AdminDestinationController {
     @PutMapping("/{id}/images")
     public AdminDestinationDetail replaceImages(@PathVariable long id, @Valid @RequestBody ImagesRequest request) {
         return service.replaceImages(id, request);
+    }
+
+    /** Body: {"destinationIds": [4, 2]}. Replaces the hand-picked related destinations, in this order. */
+    @Operation(summary = "Replace the hand-picked related destinations",
+            description = "Ids of other existing destinations, each at most once, in display order (at most 4). "
+                    + "An empty list removes them; the public page then picks related destinations automatically.")
+    @PutMapping("/{id}/related")
+    public AdminDestinationDetail replaceRelated(@PathVariable long id, @Valid @RequestBody RelatedRequest request) {
+        return service.replaceRelated(id, request);
     }
 }

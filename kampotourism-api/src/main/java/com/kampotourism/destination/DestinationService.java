@@ -35,15 +35,17 @@ public class DestinationService {
 
     private final DestinationRepository destinations;
     private final DestinationTranslationRepository translations;
+    private final DestinationRelationRepository relations;
     private final CategoryService categories;
     private final MediaAttachmentService images;
     private final LanguageResolver languages;
 
     public DestinationService(DestinationRepository destinations, DestinationTranslationRepository translations,
-                              CategoryService categories, MediaAttachmentService images,
-                              LanguageResolver languages) {
+                              DestinationRelationRepository relations, CategoryService categories,
+                              MediaAttachmentService images, LanguageResolver languages) {
         this.destinations = destinations;
         this.translations = translations;
+        this.relations = relations;
         this.categories = categories;
         this.images = images;
         this.languages = languages;
@@ -74,9 +76,7 @@ public class DestinationService {
     public DestinationDetail get(String slug, String lang) {
         Destination destination = destinations.findBySlugAndPublishedTrue(slug)
                 .orElseThrow(() -> notFound(slug));
-        List<Destination> related = destinations.findAll(
-                DestinationSpecs.publishedExcept(destination.getId()),
-                PageRequest.of(0, RELATED_COUNT, DEFAULT_SORT)).getContent();
+        List<Destination> related = related(destination.getId());
 
         List<Destination> all = new ArrayList<>();
         all.add(destination);
@@ -93,6 +93,26 @@ public class DestinationService {
                 .toList();
         return DestinationMapper.toDetail(destination, own, lookups.category(destination),
                 lookups.images().get(destination.getId()), relatedCards);
+    }
+
+    /**
+     * The editor's hand-picked related destinations (published ones, in their order). Without any, the first
+     * published destinations in display order, as before.
+     */
+    private List<Destination> related(long id) {
+        List<Long> picked = relations.findByDestinationIdOrderByPositionAsc(id).stream()
+                .map(DestinationRelation::getRelatedDestinationId).toList();
+        if (!picked.isEmpty()) {
+            Map<Long, Destination> byId = new HashMap<>();
+            destinations.findAllById(picked).forEach(d -> byId.put(d.getId(), d));
+            List<Destination> live = picked.stream().map(byId::get)
+                    .filter(d -> d != null && d.isPublished()).toList();
+            if (!live.isEmpty()) {
+                return live;
+            }
+        }
+        return destinations.findAll(DestinationSpecs.publishedExcept(id),
+                PageRequest.of(0, RELATED_COUNT, DEFAULT_SORT)).getContent();
     }
 
     /** Everything needed to render a batch of destinations, fetched in a fixed number of queries. */

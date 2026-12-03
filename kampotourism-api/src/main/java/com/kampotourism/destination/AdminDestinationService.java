@@ -10,15 +10,22 @@ import com.kampotourism.common.i18n.LanguageResolver;
 import com.kampotourism.destination.AdminDestinationDtos.AdminDestinationDetail;
 import com.kampotourism.destination.AdminDestinationDtos.AdminDestinationSummary;
 import com.kampotourism.destination.AdminDestinationDtos.CreateDestinationRequest;
+import com.kampotourism.destination.AdminDestinationDtos.ContactBody;
 import com.kampotourism.destination.AdminDestinationDtos.ImagesRequest;
+import com.kampotourism.destination.AdminDestinationDtos.RelatedDestinationRef;
+import com.kampotourism.destination.AdminDestinationDtos.RelatedRequest;
 import com.kampotourism.destination.AdminDestinationDtos.TranslationBody;
 import com.kampotourism.destination.AdminDestinationDtos.UpdateDestinationRequest;
 import com.kampotourism.media.MediaAttachmentService;
 import com.kampotourism.media.OwnerType;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
@@ -36,15 +43,18 @@ public class AdminDestinationService {
 
     private final DestinationRepository destinations;
     private final DestinationTranslationRepository translations;
+    private final DestinationRelationRepository relations;
     private final CategoryService categories;
     private final MediaAttachmentService images;
     private final LanguageResolver languages;
 
     public AdminDestinationService(DestinationRepository destinations,
-                                   DestinationTranslationRepository translations, CategoryService categories,
+                                   DestinationTranslationRepository translations,
+                                   DestinationRelationRepository relations, CategoryService categories,
                                    MediaAttachmentService images, LanguageResolver languages) {
         this.destinations = destinations;
         this.translations = translations;
+        this.relations = relations;
         this.categories = categories;
         this.images = images;
         this.languages = languages;
@@ -96,10 +106,12 @@ public class AdminDestinationService {
         categories.requireKind(r.categoryId(), CategoryKind.DESTINATION);
         checkCoordinates(r.latitude(), r.longitude());
         checkFee(r.entranceFee(), r.entranceFeeCurrency());
+        checkContact(r.contact());
 
         Destination destination = new Destination();
         destination.edit(r.slug(), r.categoryId(), r.latitude(), r.longitude(), r.entranceFee(),
                 r.entranceFeeCurrency(), r.featured(), r.sortOrder());
+        AdminDestinationMapper.applyContact(destination, r.contact());
         destination = destinations.saveAndFlush(destination);
 
         DestinationTranslation text = new DestinationTranslation(destination.getId(), languages.defaultLang());
@@ -119,9 +131,13 @@ public class AdminDestinationService {
         categories.requireKind(r.categoryId(), CategoryKind.DESTINATION);
         checkCoordinates(r.latitude(), r.longitude());
         checkFee(r.entranceFee(), r.entranceFeeCurrency());
+        checkContact(r.contact());
 
         destination.edit(r.slug(), r.categoryId(), r.latitude(), r.longitude(), r.entranceFee(),
                 r.entranceFeeCurrency(), r.featured(), r.sortOrder());
+        if (r.contact() != null) { // left out = keep the stored contact details (older clients)
+            AdminDestinationMapper.applyContact(destination, r.contact());
+        }
         destinations.saveAndFlush(destination);
         return detail(destination);
     }
@@ -162,6 +178,32 @@ public class AdminDestinationService {
         return detail(destination);
     }
 
+    /**
+     * Replaces the hand-picked related destinations (order = display order). Every id must be another existing
+     * destination, listed once. An empty list removes them, so the public page picks related places automatically.
+     */
+    public AdminDestinationDetail replaceRelated(long id, RelatedRequest request) {
+        Destination destination = find(id);
+        List<Long> wanted = request.destinationIds();
+        if (new HashSet<>(wanted).size() != wanted.size()) {
+            throw new BadRequestException("Each related destination can only be chosen once.");
+        }
+        if (wanted.contains(id)) {
+            throw new BadRequestException("A destination cannot be related to itself.");
+        }
+        Set<Long> missing = new LinkedHashSet<>(wanted);
+        destinations.findAllById(wanted).forEach(d -> missing.remove(d.getId()));
+        if (!missing.isEmpty()) {
+            throw new BadRequestException("These destinations do not exist: %s".formatted(missing));
+        }
+        relations.deleteAllFor(id);
+        for (int i = 0; i < wanted.size(); i++) {
+            relations.save(new DestinationRelation(id, wanted.get(i), i));
+        }
+        relations.flush();
+        return detail(destination);
+    }
+
     /** A live destination must be unpublished first, so a published page can never vanish by accident. */
     public void delete(long id) {
         Destination destination = find(id);
@@ -180,7 +222,28 @@ public class AdminDestinationService {
         return new AdminDestinationDetail(d.getId(), d.getVersion(), d.getSlug(), d.getCategoryId(),
                 d.getLatitude(), d.getLongitude(), d.getEntranceFee(), d.getEntranceFeeCurrency(),
                 d.isFeatured(), d.isPublished(), d.getSortOrder(), d.getUpdatedAt(),
-                images.adminImages(OwnerType.DESTINATION, d.getId()), texts);
+                images.adminImages(OwnerType.DESTINATION, d.getId()), texts,
+                AdminDestinationMapper.toContact(d), related(d.getId()));
+    }
+
+    /** The hand-picked related destinations, in order, named in the default language (or any, or the slug). */
+    private List<RelatedDestinationRef> related(long id) {
+        List<Long> ids = relations.findByDestinationIdOrderByPositionAsc(id).stream()
+                .map(DestinationRelation::getRelatedDestinationId).toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Destination> byId = destinations.findAllById(ids).stream()
+                .collect(Collectors.toMap(Destination::getId, Function.identity()));
+        Map<Long, List<DestinationTranslation>> texts = translations.findByDestinationIdIn(ids).stream()
+                .collect(Collectors.groupingBy(DestinationTranslation::getDestinationId));
+        return ids.stream().filter(byId::containsKey).map(relatedId -> {
+            Destination d = byId.get(relatedId);
+            List<DestinationTranslation> own = texts.getOrDefault(relatedId, List.of());
+            String name = own.stream().filter(t -> t.getLang().equals(languages.defaultLang())).findFirst()
+                    .or(() -> own.stream().findFirst()).map(DestinationTranslation::getName).orElse(d.getSlug());
+            return new RelatedDestinationRef(d.getId(), d.getSlug(), name, d.isPublished());
+        }).toList();
     }
 
     private Destination find(long id) {
@@ -191,6 +254,13 @@ public class AdminDestinationService {
     private static void checkCoordinates(Double latitude, Double longitude) {
         if ((latitude == null) != (longitude == null)) {
             throw new BadRequestException("Provide both latitude and longitude, or neither.");
+        }
+    }
+
+    private static void checkContact(ContactBody contact) {
+        List<SocialLink> links = AdminDestinationMapper.socialLinks(contact);
+        if (links.stream().map(SocialLink::url).distinct().count() != links.size()) {
+            throw new BadRequestException("Each social media link can only be added once.");
         }
     }
 

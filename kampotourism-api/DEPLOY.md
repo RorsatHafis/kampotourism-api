@@ -46,7 +46,11 @@ storage is active.
    - `DB_USER` = `<user>`
    - `DB_PASSWORD` = `<password>`
 
-Flyway runs V1 to V6 automatically on first start against the empty database.
+Flyway runs V1 to V7 automatically on first start against the empty database.
+On an existing database it only applies the migrations that are new since the last deploy.
+V7 (destination contact details and related destinations) only adds nullable columns, one
+column with a default (`social_links`, `[]`) and a new table, so existing destinations keep
+working unchanged and need no manual SQL.
 `spring.flyway.clean-disabled=true` is set in production, so Flyway can never wipe the schema.
 Nothing in this setup resets or drops a database.
 

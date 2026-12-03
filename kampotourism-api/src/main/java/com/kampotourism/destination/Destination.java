@@ -9,7 +9,10 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 /** Language-neutral destination data. Texts live in DestinationTranslation, images in the media module. */
 @Entity
@@ -37,6 +40,17 @@ public class Destination {
     private boolean published;
     private int sortOrder;
 
+    // Contact details (language-neutral, like content_item's address and contact_* columns)
+    private String address;
+    private String contactPhone;
+    private String contactEmail;
+    private String websiteUrl;
+    private String mapUrl;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false)
+    private List<SocialLink> socialLinks = List.of();
+
     @Version
     private long version;
 
@@ -58,6 +72,17 @@ public class Destination {
         this.sortOrder = sortOrder;
     }
 
+    /** Replaces all contact details; blank values have already been turned into null by the caller. */
+    void editContact(String address, String contactPhone, String contactEmail, String websiteUrl, String mapUrl,
+                     List<SocialLink> socialLinks) {
+        this.address = address;
+        this.contactPhone = contactPhone;
+        this.contactEmail = contactEmail;
+        this.websiteUrl = websiteUrl;
+        this.mapUrl = mapUrl;
+        this.socialLinks = socialLinks == null ? List.of() : List.copyOf(socialLinks);
+    }
+
     void setPublished(boolean published) {
         this.published = published;
     }
@@ -75,4 +100,10 @@ public class Destination {
     public int getSortOrder() { return sortOrder; }
     public long getVersion() { return version; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public String getAddress() { return address; }
+    public String getContactPhone() { return contactPhone; }
+    public String getContactEmail() { return contactEmail; }
+    public String getWebsiteUrl() { return websiteUrl; }
+    public String getMapUrl() { return mapUrl; }
+    public List<SocialLink> getSocialLinks() { return socialLinks == null ? List.of() : socialLinks; }
 }
