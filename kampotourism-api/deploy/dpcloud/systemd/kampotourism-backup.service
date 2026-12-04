@@ -1,0 +1,18 @@
+# Daily database (and local-image) backup, started by kampotourism-backup.timer.
+# Install with the timer (see DP-CLOUD-OPERATIONS.md, Backups):
+#   sudo install -m 644 kampotourism-backup.service kampotourism-backup.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kampotourism-backup.timer
+# Run once by hand:  sudo systemctl start kampotourism-backup.service
+# Results:           journalctl -u kampotourism-backup
+
+[Unit]
+Description=Kampotourism API backup (database and local images)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kampotourism/bin/backup.sh --label daily --keep-days 14
+Nice=10
+IOSchedulingClass=idle
+SyslogIdentifier=kampotourism-backup

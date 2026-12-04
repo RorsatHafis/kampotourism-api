@@ -1,0 +1,14 @@
+# Runs kampotourism-backup.service once a day. The time is the server's local time zone
+# (timedatectl); 03:30 is quiet for Cambodian visitors when the zone is Asia/Phnom_Penh.
+
+[Unit]
+Description=Daily Kampotourism API backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+# Catch up after the server was off at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

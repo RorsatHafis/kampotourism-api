@@ -1,0 +1,5 @@
+# Files copied to the Linux server must keep Unix line endings, even in a Windows checkout
+# (core.autocrlf=true would otherwise give scripts and config files CRLF and break them).
+deploy/**                  text eol=lf
+.env.production.example    text eol=lf
+*.sh                       text eol=lf

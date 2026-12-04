@@ -1,0 +1,10 @@
+# Read-only health and resource check, started by kampotourism-healthcheck.timer.
+# Results: journalctl -t kampotourism-healthcheck ; a failed run shows in: systemctl --failed
+
+[Unit]
+Description=Kampotourism API health and resource check
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kampotourism/bin/healthcheck.sh
+SyslogIdentifier=kampotourism-healthcheck

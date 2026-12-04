@@ -1,0 +1,76 @@
+# Kampotourism API as a systemd service (DP CLOUD VPS, Ubuntu 24.04 LTS assumed).
+#
+# Install (on the server, see DP-CLOUD-DEPLOYMENT.md, step 9):
+#   sudo install -m 644 kampotourism-api.service /etc/systemd/system/kampotourism-api.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now kampotourism-api
+#
+# Layout it expects:
+#   /opt/kampotourism/current.jar       symlink to the active release in /opt/kampotourism/releases/
+#   /etc/kampotourism/kampotourism.env  configuration and secrets, mode 600 root:root
+#   /var/lib/kampotourism               working directory and MEDIA_DIR parent, owned by the service user
+# Logs go to the journal:  journalctl -u kampotourism-api -f
+
+[Unit]
+Description=Kampotourism API (Spring Boot)
+# Wait for the network. If PostgreSQL runs on this VPS, also wait for it (harmless when it does not).
+After=network-online.target postgresql.service
+Wants=network-online.target
+# Stop retrying after 5 failed starts in 5 minutes, so a broken release does not loop forever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=kampotourism
+Group=kampotourism
+
+# Read by systemd (as root) before the user switch, so the file can stay root-only (mode 600).
+EnvironmentFile=/etc/kampotourism/kampotourism.env
+
+# /var/lib/kampotourism is created and owned by the service user. It must never contain a ".env"
+# file: application.yml imports ./.env from the working directory when one exists.
+StateDirectory=kampotourism
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/kampotourism
+
+# JVM options come from JAVA_TOOL_OPTIONS in the environment file.
+ExecStart=/usr/bin/java -jar /opt/kampotourism/current.jar
+
+# Graceful shutdown: Spring finishes in-flight requests (server.shutdown=graceful, 30 s).
+# 143 = exit after SIGTERM, which is a normal stop for a JVM.
+SuccessExitStatus=143
+TimeoutStartSec=180
+TimeoutStopSec=45
+Restart=on-failure
+RestartSec=10
+
+# Logging: stdout/stderr to the journal (rotated by journald, see DP-CLOUD-OPERATIONS.md).
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kampotourism-api
+
+# Hardening. The app only needs to write its state directory and /tmp.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

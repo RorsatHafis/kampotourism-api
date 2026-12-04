@@ -39,6 +39,7 @@ mvn spring-boot:run     # or: mvn -N wrapper:wrapper once, then ./mvnw spring-bo
 | PUT/DELETE | `/api/v1/admin/destinations/{id}/translations/{lang}` | token |
 | POST | `/api/v1/admin/destinations/{id}/publish` · `/unpublish` | token |
 | PUT | `/api/v1/admin/destinations/{id}/images` | token (`{"cover":12,"gallery":[15,14]}`) |
+| PUT | `/api/v1/admin/destinations/{id}/related` | token (`{"destinationIds":[4,2]}`; `[]` returns to the automatic choice) |
 | CRUD + lifecycle | `/api/v1/admin/experiences`, `/accommodations`, `/transportation`, `/articles`, `/travel-information` | token; translations, images, publish/unpublish/archive are available per item |
 | CRUD + lifecycle | `/api/v1/admin/itineraries` | token; `PUT /{id}/days` replaces ordered days/stops, where a stop references one destination or experience |
 | GET/PUT | `/api/v1/admin/settings/homepage` | ADMIN only; structured introduction/sections/navigation/footer/social/contact configuration |
@@ -68,7 +69,8 @@ mvn spring-boot:run     # or: mvn -N wrapper:wrapper once, then ./mvnw spring-bo
 
 - Tokens expire after 2 hours (`app.security.access-token-ttl`); logout revokes a token immediately.
 - Five failed logins from one IP for one email locks that pair for 15 minutes (in memory, one instance).
-  Behind a reverse proxy, enable `server.forward-headers-strategy: framework` so the real IP is used.
+  The `prod` profile reads the client IP from `X-Forwarded-For` (`server.forward-headers-strategy: framework`),
+  so in production the app must only be reachable through a proxy that overwrites that header.
 - Set `app.cors.allowed-origins` to your real frontend and admin origins in production.
 - Editor text is plain text; the frontend must never render it as HTML.
 - Schema changes only through new Flyway migrations (`V5__...`); never edit applied ones.
@@ -84,6 +86,13 @@ mvn spring-boot:run     # or: mvn -N wrapper:wrapper once, then ./mvnw spring-bo
 4. Add Khmer with `PUT /api/v1/admin/articles/{id}/translations/km`, then publish with `POST /api/v1/admin/articles/{id}/publish`.
 
 The same workflow applies to experiences, accommodations, transportation, and travel information. Itineraries use a `days` array on create or `PUT /api/v1/admin/itineraries/{id}/days`; each activity references exactly one destination or experience. The publish step rejects itineraries that point to unpublished stops.
+
+## Deployment
+
+- [DEPLOY.md](DEPLOY.md): free Render + Neon + Cloudinary setup (`render.yaml`, `Dockerfile`).
+- [DP-CLOUD-DEPLOYMENT.md](DP-CLOUD-DEPLOYMENT.md): a Daun Penh Cloud VPS behind `api.tourskh.com`
+  (systemd + Nginx; templates and scripts in `deploy/dpcloud/`, configuration template
+  `.env.production.example`). Operations: [DP-CLOUD-OPERATIONS.md](DP-CLOUD-OPERATIONS.md).
 
 ## Production notes
 

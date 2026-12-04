@@ -1,5 +1,9 @@
 # Deploying Kampotourism API for $0/month
 
+> This guide covers the free Render + Neon + Cloudinary setup. For a VPS on Daun Penh Cloud
+> behind `api.tourskh.com` (systemd, Nginx, backups), see
+> [DP-CLOUD-DEPLOYMENT.md](DP-CLOUD-DEPLOYMENT.md) and [DP-CLOUD-OPERATIONS.md](DP-CLOUD-OPERATIONS.md).
+
 | Piece | Service | Plan |
 |---|---|---|
 | API (Docker, Java 21) | Render Web Service | **Free** |
