@@ -1,0 +1,22 @@
+# LOCAL DEVELOPMENT ONLY: a PostgreSQL for `mvn spring-boot:run` on your own computer.
+#     docker compose -f docker-compose.dev.yml up -d
+# Never run this on a server. Production is docker-compose.yml.
+#
+# Its own project name keeps it apart from the production volumes, and the port is bound to
+# 127.0.0.1 so the throwaway password below is never reachable from the network.
+name: kampotourism-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: kampotourism
+      POSTGRES_USER: kampotourism
+      POSTGRES_PASSWORD: kampotourism
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+
+volumes:
+  dbdata:

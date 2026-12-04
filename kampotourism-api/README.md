@@ -10,7 +10,7 @@ Stack: Java 21, Spring Boot 3.5, PostgreSQL, Flyway, Spring Security (JWT), spri
 ## Run it
 
 ```bash
-docker compose up -d                        # PostgreSQL on :5432
+docker compose -f docker-compose.dev.yml up -d   # PostgreSQL on localhost:5432
 
 export JWT_SECRET="$(openssl rand -base64 48)"   # required, >= 32 bytes
 export ADMIN_EMAIL="you@example.com"             # first admin, created only if no admin exists
@@ -21,6 +21,8 @@ mvn spring-boot:run     # or: mvn -N wrapper:wrapper once, then ./mvnw spring-bo
 
 - Swagger UI: http://localhost:8080/docs (use *Authorize* with the token from login)
 - Tests need Docker (Testcontainers): `mvn verify`
+- `docker-compose.yml` (no `-f`) is the **production** stack (database + API behind a reverse proxy),
+  as run on api.tourskh.com. It needs a filled-in `.env`; see the top of `.env.production.example`.
 
 ## Routes
 

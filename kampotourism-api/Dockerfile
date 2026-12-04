@@ -19,7 +19,8 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 RUN addgroup -S app && adduser -S -G app -h /app app \
- && mkdir -p /tmp/kampotourism-media && chown app:app /tmp/kampotourism-media
+ && mkdir -p /tmp/kampotourism-media /app/uploads \
+ && chown app:app /tmp/kampotourism-media /app/uploads
 
 # Extracted layout (lib/ + app.jar) starts faster than a nested fat jar.
 COPY --from=build --chown=app:app /workspace/app/lib ./lib

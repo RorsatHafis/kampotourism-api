@@ -1,13 +1,47 @@
+# PRODUCTION stack, as run on the live api.tourskh.com server (Caddy in front, HTTPS on 80/443).
+# For local development use docker-compose.dev.yml instead (see README).
+#
+# Needs a git-ignored .env next to this file (mode 600). Compose reads it twice:
+#   - DB_USER / DB_PASSWORD are substituted into the db service below;
+#   - the whole file is passed to the api container (env_file).
+# See the "Docker Compose" section at the top of .env.production.example.
+#
+# The project name is pinned: the live database and uploaded images are in the volumes
+# kampotourism-api_dbdata and kampotourism-api_uploads. Do not change it.
+name: kampotourism-api
+
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: kampotourism
-      POSTGRES_USER: kampotourism
-      POSTGRES_PASSWORD: kampotourism
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    # No ports: the database is reachable only by the api container on the Compose network.
     volumes:
       - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d kampotourism"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8080:8080"   # only exposed locally; reverse proxy handles 80/443
+    volumes:
+      - uploads:/app/uploads    # persists uploaded images when MEDIA_STORAGE=local
+
 volumes:
   dbdata:
+  uploads:
